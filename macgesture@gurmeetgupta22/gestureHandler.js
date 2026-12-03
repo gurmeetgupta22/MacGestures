@@ -349,16 +349,22 @@ export class OtherGestureHandler {
         const isTap   = key.endsWith('tap');
         const isVert  = isUp || isDown;
 
-        // Overview hierarchical navigation: up→app grid, down←close
-        if (isVert && Main.overview.visible) {
+        // MacOverview uses a desktop overlay in WINDOW_PICKER mode and GNOME's
+        // native overview for the app grid. Route vertical gestures across the
+        // two states even when Main.overview.visible is false for the overlay.
+        const macOverview = Main.overview._macOverviewController;
+        const macOverlayOpen = macOverview?.hasCustomOverlay === true;
+        if (isVert && (Main.overview.visible || macOverlayOpen)) {
             if (isUp) {
-                if (!this._isAppGridVisible())
+                if (macOverlayOpen || !this._isAppGridVisible())
                     this._showAppGrid();
                 return;
             }
             if (isDown) {
                 if (this._isAppGridVisible())
-                    this._hideAppGrid();
+                    macOverview?.returnToCustomOverview?.();
+                else if (macOverlayOpen)
+                    macOverview.close();
                 else
                     Main.overview.hide();
                 return;
@@ -435,10 +441,20 @@ export class OtherGestureHandler {
     // ── App grid navigation ───────────────────────────────────────────────────
 
     _isAppGridVisible() {
-        return Main.overview.dash?.showAppsButton?.checked === true;
+        const button = Main.overview.dash?.showAppsButton;
+        if (button && typeof button.checked === 'boolean')
+            return button.checked;
+
+        const appDisplay = Main.overview._overview?.controls?._appDisplay ??
+            Main.overview._overview?.controls?.appDisplay;
+        return appDisplay?.visible === true;
     }
 
     _showAppGrid() {
+        if (typeof Main.overview.showApps === 'function') {
+            Main.overview.showApps();
+            return;
+        }
         const btn = Main.overview.dash?.showAppsButton;
         if (btn) btn.checked = true;
     }
