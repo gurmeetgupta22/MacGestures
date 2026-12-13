@@ -356,17 +356,24 @@ export class OtherGestureHandler {
         const macOverlayOpen = macOverview?.hasCustomOverlay === true;
         if (isVert && (Main.overview.visible || macOverlayOpen)) {
             if (isUp) {
-                if (macOverlayOpen || !this._isAppGridVisible())
-                    this._showAppGrid();
+                // An upward swipe in Activities should always select the app
+                // grid. Do not rely on showAppsButton.checked here: GNOME can
+                // leave that state true while the overview is still showing
+                // its workspace page, which would swallow the second swipe.
+                this._showAppGrid();
                 return;
             }
             if (isDown) {
-                if (this._isAppGridVisible())
-                    macOverview?.returnToCustomOverview?.();
-                else if (macOverlayOpen)
+                if (this._isAppGridVisible()) {
+                    if (macOverview?.returnToCustomOverview)
+                        macOverview.returnToCustomOverview();
+                    else
+                        this._hideAppGrid();
+                } else if (macOverlayOpen) {
                     macOverview.close();
-                else
+                } else {
                     Main.overview.hide();
+                }
                 return;
             }
         }
@@ -441,6 +448,10 @@ export class OtherGestureHandler {
     // ── App grid navigation ───────────────────────────────────────────────────
 
     _isAppGridVisible() {
+        const adj = Main.overview._overview?.controls?._stateAdjustment;
+        if (adj)
+            return adj.value >= 1.5;
+
         const button = Main.overview.dash?.showAppsButton;
         if (button && typeof button.checked === 'boolean')
             return button.checked;
@@ -451,12 +462,29 @@ export class OtherGestureHandler {
     }
 
     _showAppGrid() {
-        if (typeof Main.overview.showApps === 'function') {
-            Main.overview.showApps();
+        if (!Main.overview.visible) {
+            if (typeof Main.overview.showApps === 'function') {
+                Main.overview.showApps();
+                return;
+            }
+        }
+
+        const btn = Main.overview.dash?.showAppsButton;
+        if (btn) {
+            const adj = Main.overview._overview?.controls?._stateAdjustment;
+            if (btn.checked && adj && adj.value >= 1.99)
+                return;
+            // If GNOME left checked=true while still on the workspace page,
+            // toggling false->true ensures notify::checked fires and eases
+            // OverviewControls._stateAdjustment to ControlsState.APP_GRID.
+            if (btn.checked)
+                btn.checked = false;
+            btn.checked = true;
             return;
         }
-        const btn = Main.overview.dash?.showAppsButton;
-        if (btn) btn.checked = true;
+
+        if (typeof Main.overview.showApps === 'function')
+            Main.overview.showApps();
     }
 
     _hideAppGrid() {
